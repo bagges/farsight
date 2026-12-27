@@ -1,41 +1,35 @@
 package dev.questgopro
 
 import android.net.Network
-import android.net.Uri
 import android.util.Log
-import androidx.media3.common.C
-import androidx.media3.datasource.BaseDataSource
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
+import java.io.File
+import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Receives the GoPro's MPEG-TS over UDP on its own thread, counts packets for diagnostics,
- * and hands the bytes to ExoPlayer through [dataSourceFactory].
+ * Receives the GoPro's MPEG-TS over UDP, counts packets for diagnostics and passes each
+ * datagram to [onData] on the receive thread.
  */
 class UdpTsReceiver(
     private val port: Int,
     private val network: Network?,
-    private val captureFile: java.io.File? = null,
+    private val onData: (buf: ByteArray, len: Int) -> Unit,
+    private val captureFile: File? = null, // saves the first 4 MB for analysis with ffprobe
 ) {
-    private var capture: java.io.OutputStream? = null
-    private var captured = 0L
-
     val packets = AtomicLong(0)
     val bytes = AtomicLong(0)
     @Volatile var lastSender: String = "-"
     @Volatile var firstByte: Int = -1
     @Volatile var error: String? = null
 
-    private val queue = LinkedBlockingQueue<ByteArray>(4000)
     @Volatile private var running = true
     private var socket: DatagramSocket? = null
+    private var capture: OutputStream? = null
+    private var captured = 0L
 
     private val thread = Thread({ loop() }, "gopro-udp")
 
@@ -64,24 +58,15 @@ class UdpTsReceiver(
                 } catch (_: SocketTimeoutException) {
                     continue
                 }
-                val data = buf.copyOf(packet.length)
+                val len = packet.length
                 if (packets.incrementAndGet() == 1L) {
-                    firstByte = data.firstOrNull()?.toInt()?.and(0xff) ?: -1
+                    firstByte = if (len > 0) buf[0].toInt() and 0xff else -1
                     lastSender = packet.socketAddress.toString()
-                    Log.i(GoProClient.TAG, "first UDP packet from $lastSender, ${data.size} bytes")
+                    Log.i(GoProClient.TAG, "first UDP packet from $lastSender, $len bytes")
                 }
-                bytes.addAndGet(data.size.toLong())
-                captureFile?.let { f ->
-                    // Saves the first few MB for offline analysis (adb pull).
-                    if (captured < 4_000_000) {
-                        val out = capture ?: f.outputStream().buffered().also { capture = it }
-                        out.write(data)
-                        captured += data.size
-                        if (captured >= 4_000_000) out.close()
-                    }
-                }
-                // Drop the oldest data instead of growing latency when the player falls behind.
-                while (!queue.offer(data)) queue.poll()
+                bytes.addAndGet(len.toLong())
+                saveCapture(buf, len)
+                onData(buf, len)
             }
         } catch (e: Exception) {
             if (running) {
@@ -90,7 +75,17 @@ class UdpTsReceiver(
             }
         } finally {
             socket?.close()
+            runCatching { capture?.close() }
         }
+    }
+
+    private fun saveCapture(buf: ByteArray, len: Int) {
+        val f = captureFile ?: return
+        if (captured >= CAPTURE_LIMIT) return
+        val out = capture ?: f.outputStream().buffered().also { capture = it }
+        out.write(buf, 0, len)
+        captured += len
+        if (captured >= CAPTURE_LIMIT) out.close()
     }
 
     fun summary(): String {
@@ -102,46 +97,7 @@ class UdpTsReceiver(
         return "$n Pakete / ${bytes.get() / 1024} KB von $lastSender, $sync"
     }
 
-    val dataSourceFactory = DataSource.Factory { QueueDataSource() }
-
-    private inner class QueueDataSource : BaseDataSource(true) {
-        private var uri: Uri? = null
-        private var current: ByteArray? = null
-        private var pos = 0
-        @Volatile private var opened = false
-
-        override fun open(dataSpec: DataSpec): Long {
-            uri = dataSpec.uri
-            transferInitializing(dataSpec)
-            opened = true
-            transferStarted(dataSpec)
-            return C.LENGTH_UNSET.toLong()
-        }
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            if (length == 0) return 0
-            var chunk = current
-            while (chunk == null || pos >= chunk.size) {
-                if (!opened || !running) return C.RESULT_END_OF_INPUT
-                chunk = queue.poll(200, TimeUnit.MILLISECONDS)
-                current = chunk
-                pos = 0
-            }
-            val n = minOf(length, chunk.size - pos)
-            System.arraycopy(chunk, pos, buffer, offset, n)
-            pos += n
-            bytesTransferred(n)
-            return n
-        }
-
-        override fun getUri() = uri
-
-        override fun close() {
-            if (opened) {
-                opened = false
-                transferEnded()
-            }
-            uri = null
-        }
+    private companion object {
+        const val CAPTURE_LIMIT = 4_000_000L
     }
 }

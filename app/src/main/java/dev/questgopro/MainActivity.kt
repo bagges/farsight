@@ -6,24 +6,18 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.common.util.TimestampAdjuster
-import androidx.media3.extractor.ExtractorsFactory
-import androidx.media3.extractor.ts.TsExtractor
-import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import java.net.Inet4Address
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -34,11 +28,12 @@ class MainActivity : Activity() {
     private val session = AtomicInteger(0) // bumped to cancel the running session thread
 
     private lateinit var status: TextView
-    private lateinit var playerView: PlayerView
-    private var player: ExoPlayer? = null
+    private lateinit var videoFrame: AspectRatioFrameLayout
+    @Volatile private var surface: Surface? = null
     @Volatile private var receiver: UdpTsReceiver? = null
-    @Volatile private var live = false
+    @Volatile private var decoder: VideoDecoder? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private val cm get() = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
@@ -47,7 +42,21 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
         status = findViewById(R.id.status)
-        playerView = findViewById(R.id.player)
+        videoFrame = findViewById(R.id.video_frame)
+        videoFrame.setAspectRatio(16f / 9f)
+        findViewById<SurfaceView>(R.id.video).holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surface = holder.surface
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                // The decoder renders into this surface, so it must stop first.
+                stopAll()
+                surface = null
+            }
+        })
         findViewById<Button>(R.id.reconnect).setOnClickListener {
             setStatus("Neustart…")
             restart()
@@ -74,6 +83,7 @@ class MainActivity : Activity() {
         stopAll()
         val id = session.incrementAndGet()
         bindToWifi(id)
+        acquireWifiLock()
         Thread({
             try {
                 runSession(id)
@@ -89,13 +99,22 @@ class MainActivity : Activity() {
         session.incrementAndGet()
         receiver?.stop()
         receiver = null
-        live = false
-        player?.release()
-        player = null
-        playerView.player = null
+        decoder?.stop()
+        decoder = null
         netCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         netCallback = null
         cm.bindProcessToNetwork(null)
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
+    }
+
+    /** Keeps Wi-Fi out of power-save mode, which otherwise delivers packets in delayed bursts. */
+    private fun acquireWifiLock() {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "gopro-stream").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
     }
 
     /**
@@ -145,12 +164,30 @@ class MainActivity : Activity() {
             )
             Thread.sleep(2000)
         }
-        if (!alive()) return
+        while (alive() && surface == null) Thread.sleep(50)
+        val out = surface
+        if (!alive() || out == null) return
 
         setStatus("GoPro gefunden. Starte Vorschau…")
         gopro.stopStream() // clears a stream left running by an earlier session
-        val rx = UdpTsReceiver(UDP_PORT, cm.boundNetworkForProcess ?: findWifi()).start()
+
+        val dec = VideoDecoder(
+            out,
+            onVideoSize = { w, h -> ui.post { videoFrame.setAspectRatio(w.toFloat() / h) } },
+            onError = { msg ->
+                setStatus("$msg\nVerbinde neu…")
+                ui.postDelayed({ if (alive()) restart() }, 3000)
+            },
+        ).start()
+        decoder = dec
+        val demuxer = TsDemuxer(onFrame = dec::submit, onLoss = dec::resync)
+        val rx = UdpTsReceiver(
+            UDP_PORT,
+            cm.boundNetworkForProcess ?: findWifi(),
+            onData = { buf, len -> demuxer.feed(buf, 0, len) },
+        ).start()
         receiver = rx
+
         val start = gopro.startStream(UDP_PORT)
         if (!start.ok) {
             setStatus("Kamera lehnt Stream ab: $start\nNeuer Versuch in 3 s…")
@@ -158,16 +195,22 @@ class MainActivity : Activity() {
             if (alive()) ui.post { if (alive()) restart() }
             return
         }
-        ui.post { startPlayer(id) }
+        setStatus("Warte auf Video…")
 
-        // Keep the camera awake and detect loss of connection.
+        // Keep the camera awake, show stats and detect loss of connection.
         var failures = 0
+        var lastLost = 0
         while (alive()) {
-            Thread.sleep(2000)
+            Thread.sleep(STATS_INTERVAL_MS)
             if (!alive()) return
-            // Until video shows up, report what the UDP receiver sees.
-            if (!live) {
+            val s = dec.takeStats()
+            val lost = demuxer.lostFrames - lastLost
+            lastLost = demuxer.lostFrames
+            if (s.rendered == 0) {
                 setStatus("Warte auf Video…\n${rx.summary()}\nQuest-IP: ${wifiIp()}")
+            } else {
+                val fps = s.rendered * 1000 / STATS_INTERVAL_MS
+                setStatus("Live $fps fps, Empfang→Bild ${s.avgLatencyMs} ms, verworfen ${s.dropped}, Paketverlust $lost")
             }
             if (gopro.keepAlive().ok) failures = 0 else failures++
             if (failures >= 3) {
@@ -178,42 +221,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startPlayer(id: Int) {
-        if (session.get() != id) return
-
-        // Small buffers: trade smoothness for latency.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(200, 400, 40, 80)
-            .build()
-        val extractors = ExtractorsFactory {
-            arrayOf(TsExtractor(TsExtractor.MODE_SINGLE_PMT, TimestampAdjuster(0), GoProTsReaderFactory()))
-        }
-        val rx = receiver ?: return
-        val source = ProgressiveMediaSource.Factory(rx.dataSourceFactory, extractors)
-            .createMediaSource(MediaItem.fromUri(Uri.parse("udp://0.0.0.0:$UDP_PORT")))
-
-        val p = ExoPlayer.Builder(this).setLoadControl(loadControl).build()
-        p.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                live = state == Player.STATE_READY
-                if (live) setStatus("Live")
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                Log.e(GoProClient.TAG, "player error", error)
-                setStatus("Stream-Fehler: ${error.errorCodeName}\n${error.cause?.message ?: ""}\nVerbinde neu…")
-                ui.postDelayed({ if (session.get() == id) restart() }, 3000)
-            }
-        })
-        playerView.player = p
-        p.setMediaSource(source)
-        p.playWhenReady = true
-        p.prepare()
-        player = p
-        setStatus("Warte auf Video…")
-    }
-
     companion object {
         private const val UDP_PORT = 8554
+        private const val STATS_INTERVAL_MS = 2000L
     }
 }
