@@ -8,11 +8,11 @@ plugins {
 val releaseKeystore = System.getenv("SIGNING_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
-    namespace = "dev.questgopro"
+    namespace = "dev.farsight"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "dev.questgopro"
+        applicationId = "dev.farsight"
         minSdk = 29
         targetSdk = 34
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1

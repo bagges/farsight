@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Markus Backes
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.questgopro
+package dev.farsight
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

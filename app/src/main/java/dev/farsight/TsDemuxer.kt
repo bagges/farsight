@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Markus Backes
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.questgopro
+package dev.farsight
 
 /**
  * Minimal MPEG-TS demuxer that extracts the H.264 stream (stream type 0x1B).

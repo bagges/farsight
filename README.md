@@ -120,7 +120,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 GOPRO_CAPTURE=/path/to/capture.ts ./gradlew testDebugUnitTest
 ```
 
-To record a capture, pass a file to the `captureFile` parameter of `UdpTsReceiver`. It saves the first 4 MB of the stream. Then pull it with `adb pull /sdcard/Android/data/dev.questgopro/files/capture.ts`.
+To record a capture, pass a file to the `captureFile` parameter of `UdpTsReceiver`. It saves the first 4 MB of the stream. Then pull it with `adb pull /sdcard/Android/data/dev.farsight/files/capture.ts`.
 
 ### Releases
 
