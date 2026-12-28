@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "quest-gopro"
+rootProject.name = "farsight"
 include(":app")

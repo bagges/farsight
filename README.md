@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bagges/quest-gopro/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/bagges/quest-gopro/build.yml?branch=main&label=build&logo=githubactions&logoColor=white" alt="Build"></a>
-  <a href="https://github.com/bagges/quest-gopro/releases/latest"><img src="https://img.shields.io/github/v/release/bagges/quest-gopro?logo=android&logoColor=white&color=22D3EE" alt="Latest release"></a>
-  <a href="https://github.com/bagges/quest-gopro/releases"><img src="https://img.shields.io/github/downloads/bagges/quest-gopro/total?color=A855F7" alt="Downloads"></a>
+  <a href="https://github.com/bagges/farsight/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/bagges/farsight/build.yml?branch=main&label=build&logo=githubactions&logoColor=white" alt="Build"></a>
+  <a href="https://github.com/bagges/farsight/releases/latest"><img src="https://img.shields.io/github/v/release/bagges/farsight?logo=android&logoColor=white&color=22D3EE" alt="Latest release"></a>
+  <a href="https://github.com/bagges/farsight/releases"><img src="https://img.shields.io/github/downloads/bagges/farsight/total?color=A855F7" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
   <br>
   <img src="https://img.shields.io/badge/Meta%20Quest-3%20%7C%203S-1C1E20?logo=meta&logoColor=white" alt="Meta Quest 3 | 3S">
@@ -47,7 +47,7 @@
 
 ### 2. Install the app
 
-Download `farsight-<version>.apk` from the [latest release](https://github.com/bagges/quest-gopro/releases/latest).
+Download `farsight-<version>.apk` from the [latest release](https://github.com/bagges/farsight/releases/latest).
 
 **With ADB:**
 
