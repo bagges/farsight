@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1026"/>
+      <stop offset="1" stop-color="#2A1260"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#A855F7"/>
+    </linearGradient>
+    <radialGradient id="glass" cx="0.4" cy="0.38" r="0.7">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="0.45" stop-color="#0E7490"/>
+      <stop offset="1" stop-color="#082032"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- signal arcs: camera to headset without a device in between -->
+  <g fill="none" stroke="url(#beam)" stroke-linecap="round">
+    <path d="M176 150 A112 112 0 0 1 336 150" stroke-width="22"/>
+    <path d="M206 186 A66 66 0 0 1 306 186" stroke-width="22"/>
+  </g>
+
+  <!-- headset visor -->
+  <rect x="72" y="222" width="368" height="196" rx="72" fill="#F1F5F9"/>
+  <rect x="96" y="246" width="320" height="148" rx="54" fill="#111827"/>
+
+  <!-- camera lens inside the visor -->
+  <circle cx="256" cy="320" r="62" fill="#1F2937" stroke="url(#beam)" stroke-width="10"/>
+  <circle cx="256" cy="320" r="40" fill="url(#glass)"/>
+  <circle cx="242" cy="305" r="11" fill="#ECFEFF" opacity="0.85"/>
+</svg>
